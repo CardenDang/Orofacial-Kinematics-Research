@@ -3,8 +3,14 @@ import subprocess
 import json
 import pandas as pd
 from fractions import Fraction
+from pathlib import Path
 
-video_path = "data/raw/sa1.mp4"
+video_path = "data/raw/pilot"
+
+video_file = sorted(dataset_path.rglob("*.mp4"))
+
+for video_path in video_files:
+    print(video_path)
 
 command = [
     "ffprobe",
