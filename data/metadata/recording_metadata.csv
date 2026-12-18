@@ -1,2 +1,0 @@
-recording_id,dataset,video_path,frame_rate_raw,frame_rate_fps,audio_sample_rate_hz,video_width,video_height,duration_sec
-TEST001,Test Dataset,data/raw/sa1.mp4,30000/1001,29.97002997002997,48000,1920,1080,4.671333

@@ -1,1 +1,10 @@
-data/raw/
+# Research data
+data/raw
+data/metadata/
+data/timestamps/
+data/pilot/
+
+# Python environment
+.venv/
+__pycache__/
+*.pyc
