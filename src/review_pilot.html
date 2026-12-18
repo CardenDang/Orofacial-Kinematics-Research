@@ -1,0 +1,91 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pilot review</title>
+<style>
+*{box-sizing:border-box}body{background:#eef3f3;color:#183337;font:16px/1.45 system-ui;margin:3vw auto;padding:0 3vw;max-width:1440px}
+header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+main{display:grid;grid-template-columns:1.6fr 1fr;gap:24px;margin-top:18px}
+section,form{background:white;border-radius:16px;padding:20px;min-width:0}
+h1,h2{margin:0;font-size:1.4rem}h2{font-size:1.1rem}video{width:100%;background:#102526;border-radius:9px;margin:14px 0;max-height:55vh}
+select,textarea,button{font:inherit;color:inherit;background:white;border:1px solid #afc3c2;border-radius:7px;padding:7px}
+button{cursor:pointer;padding:9px 16px}button:disabled{opacity:.5}button[type=submit]{background:#006b62;color:white}
+.line{padding:8px 0;border-bottom:1px solid #e1ebea;font-size:14px}textarea{display:block;width:100%;margin:6px 0 14px}#sentence{font-size:1.25rem}
+small,#message{color:#08665d}#message{min-height:1.5em}#jump{max-width:100%}
+@media(max-width:940px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>Speech pilot review</h1><strong id="count"></strong><select id="jump" aria-label="Choose recording"></select></header>
+<main>
+<section>
+<nav><h2 id="title"></h2><label>Speed <select id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option></select></label></nav>
+<video id="clip" controls playsinline preload="metadata"></video>
+<small>Expected transcript</small><p id="sentence"></p>
+<nav><button id="prev">Previous</button><button id="next">Next without saving</button></nav>
+</section>
+<form id="form"><header><h2>Recording quality</h2>
+<button type="button" id="autofill">All Yes + Pass</button></header>
+<div id="checks"></div>
+<label class="line">Head movement<select name="head_movement">
+<option value="">Not rated</option><option>None</option><option>Mild</option>
+<option>Moderate</option><option>Severe</option></select></label>
+<label class="line">Overall decision<select required name="qc_status"><option value="">Choose</option><option>Pass</option><option>Review</option><option>Fail</option></select></label>
+<p><small>Use Review for uncertain cases. Note any occlusion, head movement, clipping or playback issues.</small></p>
+<label>Notes<textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+<button type="submit">Save &amp; continue</button>
+</form></main><p role="status" id="message"></p>
+<script>
+const el=id=>document.getElementById(id), form=el('form'), clip=el('clip'), jump=el('jump')
+let dirty=false,busy=false,index=0
+const tell=text=>el('message').textContent=text
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
+form.oninput=()=>dirty=true
+el('autofill').onclick=()=>{
+ for(const check of el('checks').querySelectorAll('select')) check.value='Yes'
+ form.elements.namedItem('qc_status').value='Pass'
+ dirty=true
+ tell('All checks set to Yes and decision set to Pass. Changes are unsaved.')
+}
+el('speed').onchange=clip.onloadedmetadata=()=>clip.playbackRate=Number(el('speed').value)
+clip.onerror=()=>tell('Playback failed. Try Edge or Chrome and check that the Python server is running.')
+async function start(){
+ const {items,checks,reviews}=await (await fetch('items')).json()
+ for(const [key,label] of Object.entries(checks)){
+  const line=document.createElement('label'), select=document.createElement('select')
+  line.className='line';line.textContent=label;select.name=key;select.required=true
+  for(const v of ['','Yes','No','Unsure'])select.add(new Option(v||'Choose',v))
+  line.append(select);el('checks').append(line)
+ }
+ const pending=i=>!reviews[items[i].recording_id]
+ function show(i){
+  if(busy || (dirty&&!confirm('Discard unsaved changes?'))){jump.value=index;return}
+  dirty=false;index=i;form.reset();tell('')
+  const r=items[i],saved=reviews[r.recording_id]
+  jump.replaceChildren(...items.map((x,j)=>new Option((j+1)+' · '+x.utterance_id+' / '+x.camera_angle+(pending(j)?'':' ✓'),j)))
+  jump.value=i
+  el('count').textContent=items.filter((_,j)=>!pending(j)).length+' / '+items.length+' saved'
+  el('title').textContent=[r.speaker_id,r.utterance_id,r.camera_angle].join(' · ')
+  el('sentence').textContent=r.transcript||'Transcript unavailable'
+  el('prev').disabled=i===0;el('next').disabled=i===items.length-1
+  clip.src='video/'+i
+  if(saved)for(const field of form.elements)if(field.name)field.value=saved[field.name]
+ }
+ jump.onchange=()=>show(Number(jump.value))
+ el('prev').onclick=()=>show(index-1);el('next').onclick=()=>show(index+1)
+ form.onsubmit=async e=>{
+  e.preventDefault();if(busy)return
+  const row={...Object.fromEntries(new FormData(form)),recording_id:items[index].recording_id}
+  busy=true;form.inert=true;tell('Saving…')
+  try{
+   const response=await fetch('save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)})
+   if(!response.ok)throw Error(await response.text())
+   reviews[row.recording_id]=row;dirty=false;busy=false
+   const next=items.findIndex((_,j)=>j>index&&pending(j))
+   const target=next<0?items.findIndex((_,j)=>pending(j)):next
+   show(target<0?index:target);tell(target<0?'All recordings saved. You can close this tab.':'Saved to pilot_qc.csv.')
+  }catch(err){tell('Save failed. Your ratings are still here. '+err.message)}
+  finally{busy=false;form.inert=false}
+ }
+ const first=items.findIndex((_,i)=>pending(i))
+ show(Math.max(0,first));if(first<0)tell('All recordings saved. Choose any recording to edit.')
+}
+start().catch(err=>tell('Could not load pilot. '+err.message))
+</script></html>
