@@ -1,4 +1,4 @@
-﻿"""Review selected recordings locally. Run python src/review_pilot.py 01F."""
+"""Review selected recordings locally. Run python src/review_pilot.py 01F."""
 import argparse
 import csv
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import secrets
+import subprocess
+from tempfile import TemporaryDirectory
 from threading import Lock
 import webbrowser
 
@@ -31,7 +33,31 @@ def sentence(path):
     if not path.is_file():
         return ""
     lines = path.read_text(encoding="utf-8-sig").splitlines()
-    return " ".join(re.sub(r"^\s*\d+\s+\d+\s+", "", line).strip() for line in lines)
+    words = [re.sub(r"^\s*\d+\s+\d+\s+", "", line).strip() for line in lines]
+    if path.suffix.lower() == ".align":
+        words = [word for word in words if word.lower() not in {"sil", "sp"}]
+    return " ".join(words)
+
+
+def playback_copy(video, folder, relative):
+    """Keep original MPEG timing and embedded audio in a browser-compatible copy."""
+    target = folder / "playback" / relative.with_suffix(".mp4")
+    if target.is_file() and target.stat().st_size and target.stat().st_mtime_ns >= video.stat().st_mtime_ns:
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    print(f"Preparing playback for {video.name}", flush=True)
+    with TemporaryDirectory(dir=target.parent) as tmp:
+        temp = Path(tmp) / "preview.mp4"
+        result = subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(video),
+            "-map", "0:v:0", "-map", "0:a:0", "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "16", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(temp)
+        ], capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"FFmpeg failed for {video.name}: {result.stderr}")
+        temp.replace(target)
+    return target
 
 
 def make_server(speaker, data=DATA):
@@ -56,8 +82,10 @@ def make_server(speaker, data=DATA):
         transcript = (raw / row["transcript_path"]).resolve()
         if not video.is_relative_to(raw) or not transcript.is_relative_to(raw):
             raise ValueError("File outside speaker folder")
-        if video.suffix.lower() != ".mp4" or not video.is_file():
-            raise ValueError(f"Missing MP4: {video}")
+        if video.suffix.lower() not in {".mp4", ".mpg"} or not video.is_file():
+            raise ValueError(f"Missing or unsupported video: {video}")
+        if video.suffix.lower() == ".mpg":
+            video = playback_copy(video, folder, video.relative_to(raw))
         videos.append(video)
         items.append(dict(row, transcript=sentence(transcript)))
     if not items:
@@ -159,6 +187,7 @@ def make_server(speaker, data=DATA):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("speaker")
+    parser.add_argument("--prepare-only", action="store_true", help="Prepare playback copies and exit")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
     if not re.fullmatch(r"[\w-]+", args.speaker):
@@ -168,6 +197,9 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
     with server:
+        if args.prepare_only:
+            print("Playback files ready.")
+            raise SystemExit(0)
         print(f"Open {url} in your browser. Press Ctrl+C to stop.", flush=True)
         if not args.no_browser:
             webbrowser.open(url)
