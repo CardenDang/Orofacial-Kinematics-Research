@@ -1,4 +1,4 @@
-﻿"""Run extraction, pilot selection and review, resuming completed stages by default."""
+"""Run extraction, pilot selection and review, resuming completed stages by default."""
 import argparse
 import csv
 from pathlib import Path
@@ -66,9 +66,9 @@ def main():
         parser.error("Found reviews without their selection. Restore pilot_selection.csv before resuming.")
 
     if metadata.exists():
-        print("[1/3] Reusing metadata", flush=True)
+        print("[1/4] Reusing metadata", flush=True)
     else:
-        print("[1/3] Extracting metadata", flush=True)
+        print("[1/4] Extracting metadata", flush=True)
         options = ["--dataset", dataset]
         source = args.source_speaker_id or previous.get("source_speaker_id")
         label = args.source_speaker_label or previous.get("source_speaker_label")
@@ -81,16 +81,18 @@ def main():
         run("extract_metadata.py", raw, *options)
 
     if selection.exists():
-        print("[2/3] Reusing pilot selection", flush=True)
+        print("[2/4] Reusing pilot selection", flush=True)
     else:
-        print("[2/3] Selecting utterances", flush=True)
+        print("[2/4] Selecting utterances", flush=True)
         options = []
         for key in ("seed", "count", "per_group"):
             if getattr(args, key) is not None:
                 options.extend(["--" + key.replace("_", "-"), str(getattr(args, key))])
         run("select_pilot.py", speaker, *options)
 
-    print("[3/3] Preparing review", flush=True)
+    print("[3/4] Updating master tables", flush=True)
+    run("build_master_metadata.py")
+    print("[4/4] Preparing review", flush=True)
     flags = []
     if args.prepare_only:
         flags.append("--prepare-only")

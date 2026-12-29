@@ -11,6 +11,11 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 import webbrowser
 
+if __package__:
+    from .build_master_metadata import build
+else:
+    from build_master_metadata import build
+
 DATA = Path(__file__).resolve().parents[1] / "data"
 CHECKS = {
     "mouth_visible": "Mouth and chin visible",
@@ -178,6 +183,10 @@ def make_server(speaker, data=DATA):
                 except OSError as error:
                     return self.reply(str(error).encode(), code=500)
                 reviews.update(updated)
+                try:
+                    build(data, qc_only=True)
+                except (OSError, ValueError, csv.Error) as error:
+                    print(f"Review saved. Run python src/build_master_metadata.py to refresh master QC. {error}", flush=True)
             self.reply(b"Saved")
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
