@@ -7,6 +7,7 @@ from mediapipe.tasks.python import vision
 
 # 1. Define file paths
 video_path = "data/raw/pilot/01F/Clips/straightcam/sa1.mp4"
+frame_index = 60
 model_path = "models/face_landmarker.task"
 
 video_file = Path(video_path)
@@ -19,7 +20,6 @@ recording_id = (
 
 output_path = Path("outputs/annotated_frames") / recording_id
 
-output_path.mkdir(parents=True, exist_ok=True)
 
 output_path.mkdir(parents=True, exist_ok=True)
 
@@ -29,12 +29,27 @@ cap = cv2.VideoCapture(video_path) # VideoCapture() creates an object that allow
 if not cap.isOpened():
     raise RuntimeError("Could not open video.")
 
-# 3. Extract the first frame
-success, frame = cap.read() # cap.read() returns success: whether the frame was decoded, frame: a NumPy array containing the image's pixel values
+# 3. Extract a specific video frame
+
+total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) # Retrieves the reported number of video frames
+fps = cap.get(cv2.CAP_PROP_FPS) # Retrieves the reported frame rate
+
+print("Total frames:", total_frames)
+print("Video FPS:", fps)
+
+if not 0 <= frame_index < total_frames:
+    cap.release()
+    raise ValueError("Invalid frame index.")
+
+cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index) # Seeks to the requested frame
+
+success, frame = cap.read() # Decodes the frame
 cap.release()
 
 if not success:
     raise RuntimeError("Could not read video frame.")
+
+print("Extracted frame:", frame_index)
 
 # 4. Convert BGR to RGB
 rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) # OpenCV and MediaPipe use different color channel conventions, we convert so MediaPipe receives expected color
@@ -97,12 +112,12 @@ for index, landmark in enumerate(landmarks):
 
 # 11. Save original and annotated frames
 cv2.imwrite(
-    str(output_path / "original_frame.jpg"),
+    str(output_path / f"frame_{frame_index:04d}_original.jpg"),
     frame
 )
 
 cv2.imwrite(
-    str(output_path / "all_landmarks.jpg"),
+    str(output_path / f"frame_{frame_index:04d}_all_landmarks.jpg"),
     annotated_frame
 )
 
@@ -183,7 +198,7 @@ for group, color in landmark_groups:
 # 17. Save the selected landmark visualization
 
 cv2.imwrite(
-    str(output_path / "selected_landmarks.jpg"),
+    str(output_path / f"frame_{frame_index:04d}_selected_landmarks.jpg"),
     selected_frame
 )
 
