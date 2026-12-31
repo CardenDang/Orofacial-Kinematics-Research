@@ -3,6 +3,7 @@ data/raw
 data/metadata/
 data/timestamps/
 data/pilot/
+outputs/
 
 # Python environment
 .venv/
