@@ -1,5 +1,6 @@
 
 import cv2
+import json
 import mediapipe as mp
 from pathlib import Path
 from mediapipe.tasks.python import BaseOptions
@@ -19,6 +20,17 @@ frame_indices = [0, 15, 30, 45, 60]
 
 output_path = Path("outputs/annotated_frames") / recording_id
 output_path.mkdir(parents=True, exist_ok=True)
+source = output_path / "source.json"
+task1_id = Path(video_path).resolve().relative_to(
+    Path("data/raw/pilot").resolve()
+).with_suffix("").as_posix()
+if source.exists():
+    if json.loads(source.read_text(encoding="utf-8"))["recording_id"] != task1_id:
+        raise ValueError("Choose a new annotation folder for this recording to avoid mixing frames.")
+elif any(output_path.glob("frame_*_original.jpg")):
+    raise ValueError("Existing frames have no source.json. Choose a new annotation folder.")
+else:
+    source.write_text(json.dumps({"recording_id": task1_id}), encoding="utf-8")
 
 # 3. Define speech-related landmarks
 
